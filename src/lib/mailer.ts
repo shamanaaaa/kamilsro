@@ -47,7 +47,7 @@ async function send(
   payload: Payload,
   opts: { from?: string; replyTo?: string; to: string; subject: string; html: string; attachments?: any[] },
 ) {
-  await (payload.sendEmail as Function)({
+  await (payload.sendEmail as (opts: unknown) => Promise<void>)({
     from: process.env.SMTP_FROM,
     ...opts,
   })

@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 
@@ -39,11 +40,11 @@ export default function LoginForm() {
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="text-center mb-8">
-          <a href="/">
+          <Link href="/">
             <span className="text-2xl font-bold text-[#1a3c5e]">
               Moja <span className="text-[#c8a96e]">Kúpeľňa</span>
             </span>
-          </a>
+          </Link>
           <p className="mt-2 text-sm text-gray-500">Servisný portál</p>
         </div>
 
