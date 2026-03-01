@@ -53,6 +53,10 @@ export const Users: CollectionConfig = {
           label: 'customer',
           value: 'customer',
         },
+        {
+          label: 'viewer',
+          value: 'viewer',
+        },
       ],
     },
     {

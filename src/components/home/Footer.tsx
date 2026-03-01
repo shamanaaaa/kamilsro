@@ -20,10 +20,11 @@ export default function Footer() {
             </p>
             <ul className="space-y-2 text-sm text-white/70">
               {[
-                { href: '#o-nas', label: 'O nás' },
-                { href: '#produkty', label: 'Produkty' },
-                { href: '#preco-my', label: 'Prečo my' },
-                { href: '#kontakt', label: 'Kontakt' },
+                { href: '/#o-nas', label: 'O nás' },
+                { href: '/#produkty', label: 'Produkty' },
+                { href: '/#preco-my', label: 'Prečo my' },
+                { href: '/#kontakt', label: 'Kontakt' },
+                { href: '/servis', label: 'Pozáručný servis' },
               ].map(({ href, label }) => (
                 <li key={href}>
                   <a href={href} className="hover:text-[#c8a96e] transition-colors">

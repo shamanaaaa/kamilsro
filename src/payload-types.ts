@@ -77,6 +77,7 @@ export interface Config {
     categories: Category;
     media: Media;
     'contact-submissions': ContactSubmission;
+    'warranty-requests': WarrantyRequest;
     forms: Form;
     'form-submissions': FormSubmission;
     addresses: Address;
@@ -111,6 +112,7 @@ export interface Config {
     categories: CategoriesSelect<false> | CategoriesSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
     'contact-submissions': ContactSubmissionsSelect<false> | ContactSubmissionsSelect<true>;
+    'warranty-requests': WarrantyRequestsSelect<false> | WarrantyRequestsSelect<true>;
     forms: FormsSelect<false> | FormsSelect<true>;
     'form-submissions': FormSubmissionsSelect<false> | FormSubmissionsSelect<true>;
     addresses: AddressesSelect<false> | AddressesSelect<true>;
@@ -189,7 +191,7 @@ export interface UserAuthOperations {
 export interface User {
   id: string;
   name?: string | null;
-  roles?: ('admin' | 'customer')[] | null;
+  roles?: ('admin' | 'customer' | 'viewer')[] | null;
   orders?: {
     docs?: (string | Order)[];
     hasNextPage?: boolean;
@@ -1119,6 +1121,41 @@ export interface ContactSubmission {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "warranty-requests".
+ */
+export interface WarrantyRequest {
+  id: string;
+  status?: ('new' | 'in-progress' | 'resolved') | null;
+  brand: 'hansgrohe' | 'HANSA' | 'GROHE';
+  productCategory: 'baterie' | 'sprchovy-kut' | 'sprcha' | 'termostat' | 'podomietkovy-system' | 'ine';
+  catalogNumber?: string | null;
+  product?: string | null;
+  installationDate?: string | null;
+  defectDescription: string;
+  firstName: string;
+  lastName: string;
+  companyName?: string | null;
+  street: string;
+  city: string;
+  postalCode: string;
+  country: string;
+  phone: string;
+  email: string;
+  /**
+   * Nahraté fotografie zo servisného formulára
+   */
+  photos?:
+    | {
+        url: string;
+        filename?: string | null;
+        id?: string | null;
+      }[]
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "form-submissions".
  */
 export interface FormSubmission {
@@ -1177,6 +1214,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'contact-submissions';
         value: string | ContactSubmission;
+      } | null)
+    | ({
+        relationTo: 'warranty-requests';
+        value: string | WarrantyRequest;
       } | null)
     | ({
         relationTo: 'forms';
@@ -1497,6 +1538,37 @@ export interface ContactSubmissionsSelect<T extends boolean = true> {
   name?: T;
   email?: T;
   message?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "warranty-requests_select".
+ */
+export interface WarrantyRequestsSelect<T extends boolean = true> {
+  status?: T;
+  brand?: T;
+  productCategory?: T;
+  catalogNumber?: T;
+  product?: T;
+  installationDate?: T;
+  defectDescription?: T;
+  firstName?: T;
+  lastName?: T;
+  companyName?: T;
+  street?: T;
+  city?: T;
+  postalCode?: T;
+  country?: T;
+  phone?: T;
+  email?: T;
+  photos?:
+    | T
+    | {
+        url?: T;
+        filename?: T;
+        id?: T;
+      };
   updatedAt?: T;
   createdAt?: T;
 }
