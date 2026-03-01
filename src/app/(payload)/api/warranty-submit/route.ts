@@ -3,15 +3,45 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { mkdir, writeFile } from 'fs/promises'
 import path from 'path'
-import { sendWarrantyNotification } from '@/lib/mailer'
+import { sendWarrantyNotification, sendCustomerConfirmation } from '@/lib/mailer'
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024 // 10 MB per file
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic']
-const UPLOAD_DIR = path.join(process.cwd(), 'public', 'uploads', 'warranty-requests')
-const PUBLIC_PATH = '/uploads/warranty-requests'
+const UPLOAD_DIR = path.join(process.cwd(), 'uploads', 'warranty-requests')
+const PUBLIC_PATH = '/api/uploads/warranty-requests'
+
+// ─── Rate limiting (in-memory, per IP) ───────────────────────────────────────
+const RATE_LIMIT_MAX = 3
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000 // 10 minutes
+const rateMap = new Map<string, { count: number; resetAt: number }>()
+
+function getClientIp(req: Request): string {
+  const xff = (req as any).headers.get('x-forwarded-for') as string | null
+  if (xff) return xff.split(',')[0].trim()
+  return ((req as any).headers.get('x-real-ip') as string | null) ?? 'unknown'
+}
+
+function isRateLimited(ip: string): boolean {
+  const now = Date.now()
+  const entry = rateMap.get(ip)
+  if (!entry || entry.resetAt < now) {
+    rateMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS })
+    return false
+  }
+  if (entry.count >= RATE_LIMIT_MAX) return true
+  entry.count++
+  return false
+}
 
 export async function POST(request: Request) {
   try {
+    if (isRateLimited(getClientIp(request))) {
+      return NextResponse.json(
+        { error: 'Príliš veľa žiadostí. Skúste znova o 10 minút.' },
+        { status: 429 },
+      )
+    }
+
     const formData = await request.formData()
 
     // ── Extract text fields ────────────────────────────────────────────────
@@ -88,7 +118,7 @@ export async function POST(request: Request) {
     // ── Create Payload document ───────────────────────────────────────────
     const payload = await getPayload({ config })
 
-    await payload.create({
+    const doc = await payload.create({
       collection: 'warranty-requests',
       data: {
         brand: brand as any,
@@ -110,8 +140,8 @@ export async function POST(request: Request) {
       },
     })
 
-    // ── Send notification email (fire-and-forget — doesn't block the response) ──
-    sendWarrantyNotification(payload, {
+    const requestId = String(doc.id)
+    const emailData = {
       brand,
       productCategory,
       catalogNumber,
@@ -128,9 +158,17 @@ export async function POST(request: Request) {
       phone,
       email,
       photos: photoData.map(({ buffer, filename, contentType }) => ({ buffer, filename, contentType })),
-    }).catch((err) => console.error('[warranty-submit] email error:', err))
+    }
 
-    return NextResponse.json({ success: true }, { status: 201 })
+    // ── Fire-and-forget emails (don't block the response) ────────────────
+    sendWarrantyNotification(payload, emailData, requestId).catch((err) =>
+      console.error('[warranty-submit] notification email error:', err),
+    )
+    sendCustomerConfirmation(payload, emailData, requestId).catch((err) =>
+      console.error('[warranty-submit] confirmation email error:', err),
+    )
+
+    return NextResponse.json({ success: true, requestId }, { status: 201 })
   } catch (err) {
     console.error('[warranty-submit] error:', err)
     return NextResponse.json({ error: 'Nastala serverová chyba. Skúste znova.' }, { status: 500 })

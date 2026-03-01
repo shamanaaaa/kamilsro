@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, type FormEvent, type ChangeEvent } from 'react'
+import { useState, useRef, useEffect, type FormEvent, type ChangeEvent } from 'react'
 import type React from 'react'
 
 // ─── Brand definitions ────────────────────────────────────────────────────────
@@ -112,10 +112,26 @@ const INITIAL: FormFields = {
 export default function PostWarrantyForm() {
   const [form, setForm] = useState<FormFields>(INITIAL)
   const [files, setFiles] = useState<File[]>([])
+  const [fileUrls, setFileUrls] = useState<string[]>([])
+  const [isDragging, setIsDragging] = useState(false)
   const [fileError, setFileError] = useState('')
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
   const [serverError, setServerError] = useState('')
+  const [refCode, setRefCode] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const fileUrlsRef = useRef<string[]>([])
+
+  // Keep ref in sync for cleanup
+  useEffect(() => {
+    fileUrlsRef.current = fileUrls
+  }, [fileUrls])
+
+  // Revoke object URLs on unmount
+  useEffect(() => {
+    return () => {
+      fileUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
+    }
+  }, [])
 
   function set(field: keyof FormFields) {
     return (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
@@ -125,38 +141,78 @@ export default function PostWarrantyForm() {
     }
   }
 
-  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
+  // ── Installation date helpers (stores as YYYY-MM) ────────────────────────
+  const installYear = form.installationDate.slice(0, 4)
+  const installMonth = form.installationDate.slice(5, 7)
+
+  function setInstallYear(year: string) {
+    setForm((prev) => {
+      const month = prev.installationDate.slice(5, 7)
+      return { ...prev, installationDate: year && month ? `${year}-${month}` : '' }
+    })
+  }
+
+  function setInstallMonth(month: string) {
+    setForm((prev) => {
+      const year = prev.installationDate.slice(0, 4)
+      return { ...prev, installationDate: year && month ? `${year}-${month}` : '' }
+    })
+  }
+
+  const MONTHS = [
+    ['01', 'Január'], ['02', 'Február'], ['03', 'Marec'], ['04', 'Apríl'],
+    ['05', 'Máj'], ['06', 'Jún'], ['07', 'Júl'], ['08', 'August'],
+    ['09', 'September'], ['10', 'Október'], ['11', 'November'], ['12', 'December'],
+  ] as const
+
+  const CURRENT_YEAR = new Date().getFullYear()
+  const YEARS = Array.from({ length: CURRENT_YEAR - 1989 }, (_, i) => CURRENT_YEAR - i)
+
+  function processFiles(selected: File[]) {
     setFileError('')
-    const selected = Array.from(e.target.files ?? [])
     if (selected.length === 0) return
 
     const combined = [...files, ...selected]
-
     if (combined.length > MAX_FILES) {
       setFileError(`Maximálny počet súborov je ${MAX_FILES}.`)
-      e.target.value = ''
       return
     }
 
     for (const f of selected) {
       if (!ALLOWED_TYPES.includes(f.type)) {
         setFileError(`Súbor „${f.name}" má nepodporovaný formát. Povolené: ${ALLOWED_EXT}`)
-        e.target.value = ''
         return
       }
       if (f.size > MAX_FILE_SIZE) {
         setFileError(`Súbor „${f.name}" prekračuje limit 10 MB.`)
-        e.target.value = ''
         return
       }
     }
 
+    const newUrls = selected.map((f) => URL.createObjectURL(f))
+    const allUrls = [...fileUrlsRef.current, ...newUrls]
+    fileUrlsRef.current = allUrls
     setFiles(combined)
-    e.target.value = '' // reset input so same file can be re-added after removal
+    setFileUrls(allUrls)
+  }
+
+  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
+    processFiles(Array.from(e.target.files ?? []))
+    e.target.value = '' // reset so same file can be re-added
+  }
+
+  function handleDrop(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault()
+    setIsDragging(false)
+    processFiles(Array.from(e.dataTransfer.files))
   }
 
   function removeFile(index: number) {
+    URL.revokeObjectURL(fileUrlsRef.current[index])
+    const newUrls = fileUrlsRef.current.filter((_, i) => i !== index)
+    fileUrlsRef.current = newUrls
     setFiles((prev) => prev.filter((_, i) => i !== index))
+    setFileUrls(newUrls)
     setFileError('')
   }
 
@@ -168,14 +224,10 @@ export default function PostWarrantyForm() {
     setServerError('')
 
     const fd = new FormData()
-
-    // Append all text fields
     const { consent, ...textFields } = form
     for (const [key, val] of Object.entries(textFields)) {
       fd.append(key, val as string)
     }
-
-    // Append files
     for (const file of files) {
       fd.append('photos', file)
     }
@@ -185,6 +237,11 @@ export default function PostWarrantyForm() {
       const json = await res.json().catch(() => ({}))
 
       if (res.ok) {
+        // Revoke and clear object URLs
+        fileUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
+        fileUrlsRef.current = []
+        setFileUrls([])
+        setRefCode(json.requestId ? String(json.requestId).slice(-6).toUpperCase() : null)
         setStatus('success')
         setForm(INITIAL)
         setFiles([])
@@ -208,12 +265,18 @@ export default function PostWarrantyForm() {
           </svg>
         </div>
         <h2 className="text-2xl font-bold text-[#1a3c5e]">Žiadosť odoslaná!</h2>
-        <p className="text-gray-500 mt-3 max-w-md">
-          Vaša žiadosť o pozáručný servis vrátane fotografií bola úspešne prijatá. Ozveme sa vám
-          čo najskôr na zadanú e-mailovú adresu.
+        {refCode && (
+          <div className="mt-5 bg-[#f4f8fb] border border-[#1a3c5e]/20 rounded-2xl px-8 py-5">
+            <p className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-1">Číslo žiadosti</p>
+            <p className="text-4xl font-bold text-[#1a3c5e] tracking-wider">#{refCode}</p>
+            <p className="text-xs text-gray-400 mt-2">Uveďte toto číslo pri komunikácii s nami.</p>
+          </div>
+        )}
+        <p className="text-gray-500 mt-5 max-w-md">
+          Potvrdenie bolo odoslané na vašu e-mailovú adresu. Ozveme sa vám čo najskôr.
         </p>
         <button
-          onClick={() => setStatus('idle')}
+          onClick={() => { setStatus('idle'); setRefCode(null) }}
           className="mt-8 text-[#2e6da4] font-medium hover:underline"
         >
           Odoslať ďalšiu žiadosť
@@ -301,8 +364,30 @@ export default function PostWarrantyForm() {
           <Field label="Názov výrobku" htmlFor="product">
             <input id="product" type="text" value={form.product} onChange={set('product')} placeholder="napr. Sprchová batéria Logis" className={inputCls} />
           </Field>
-          <Field label="Približné datum montáže" htmlFor="installationDate">
-            <input id="installationDate" type="text" value={form.installationDate} onChange={set('installationDate')} placeholder="napr. 03/2022" className={inputCls} />
+          <Field label="Dátum montáže (mesiac / rok)" htmlFor="installMonth">
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                id="installMonth"
+                value={installMonth}
+                onChange={(e) => setInstallMonth(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Mesiac</option>
+                {MONTHS.map(([val, label]) => (
+                  <option key={val} value={val}>{label}</option>
+                ))}
+              </select>
+              <select
+                value={installYear}
+                onChange={(e) => setInstallYear(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Rok</option>
+                {YEARS.map((y) => (
+                  <option key={y} value={String(y)}>{y}</option>
+                ))}
+              </select>
+            </div>
           </Field>
         </div>
         <div className="mt-5">
@@ -367,14 +452,21 @@ export default function PostWarrantyForm() {
         <div className="mt-5">
           {/* Drop zone */}
           <div
-            className="border-2 border-dashed border-gray-300 rounded-xl p-6 bg-gray-50 text-center hover:border-[#2e6da4] transition-colors cursor-pointer"
+            className={`border-2 border-dashed rounded-xl p-6 text-center transition-colors cursor-pointer ${
+              isDragging
+                ? 'border-[#2e6da4] bg-[#2e6da4]/5'
+                : 'border-gray-300 bg-gray-50 hover:border-[#2e6da4]'
+            }`}
             onClick={() => fileInputRef.current?.click()}
+            onDragOver={(e) => { e.preventDefault(); setIsDragging(true) }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsDragging(false) }}
+            onDrop={handleDrop}
           >
-            <svg className="w-10 h-10 text-gray-300 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className={`w-10 h-10 mx-auto mb-3 transition-colors ${isDragging ? 'text-[#2e6da4]' : 'text-gray-300'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
             <p className="text-sm font-medium text-gray-600">
-              Kliknite pre výber fotografií
+              {isDragging ? 'Pustite súbory sem' : 'Presuňte fotografie sem alebo kliknite pre výber'}
             </p>
             <p className="text-xs text-gray-400 mt-1">
               {ALLOWED_EXT} · max 10 MB / súbor · max {MAX_FILES} súborov
@@ -399,18 +491,24 @@ export default function PostWarrantyForm() {
             </p>
           )}
 
-          {/* Selected files list */}
+          {/* Selected files list with thumbnails */}
           {files.length > 0 && (
             <ul className="mt-4 space-y-2">
               {files.map((file, i) => (
                 <li
                   key={i}
-                  className="flex items-center justify-between gap-3 bg-white border border-gray-100 rounded-xl px-4 py-3 shadow-sm"
+                  className="flex items-center justify-between gap-3 bg-white border border-gray-100 rounded-xl px-4 py-2.5 shadow-sm"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <svg className="w-5 h-5 text-[#2e6da4] flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
+                    {fileUrls[i] ? (
+                      <img
+                        src={fileUrls[i]}
+                        alt={file.name}
+                        className="w-12 h-12 object-cover rounded-lg flex-shrink-0 border border-gray-200"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 bg-gray-100 rounded-lg flex-shrink-0" />
+                    )}
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-gray-800 truncate">{file.name}</p>
                       <p className="text-xs text-gray-400">{(file.size / 1024 / 1024).toFixed(2)} MB</p>

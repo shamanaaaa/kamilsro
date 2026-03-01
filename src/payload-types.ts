@@ -1126,6 +1126,10 @@ export interface ContactSubmission {
 export interface WarrantyRequest {
   id: string;
   status?: ('new' | 'in-progress' | 'resolved') | null;
+  /**
+   * Interné poznámky pre Kamila — zákazník ich nikdy neuvidí.
+   */
+  notes?: string | null;
   brand: 'hansgrohe' | 'HANSA' | 'GROHE';
   productCategory: 'baterie' | 'sprchovy-kut' | 'sprcha' | 'termostat' | 'podomietkovy-system' | 'ine';
   catalogNumber?: string | null;
@@ -1547,6 +1551,7 @@ export interface ContactSubmissionsSelect<T extends boolean = true> {
  */
 export interface WarrantyRequestsSelect<T extends boolean = true> {
   status?: T;
+  notes?: T;
   brand?: T;
   productCategory?: T;
   catalogNumber?: T;

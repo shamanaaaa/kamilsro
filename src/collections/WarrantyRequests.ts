@@ -1,7 +1,44 @@
+import { unlink } from 'fs/promises'
+import path from 'path'
 import type { CollectionConfig } from 'payload'
+import { sendStatusChangeNotification } from '@/lib/mailer'
+
+const UPLOADS_DIR = path.join(process.cwd(), 'uploads', 'warranty-requests')
 
 export const WarrantyRequests: CollectionConfig = {
   slug: 'warranty-requests',
+  hooks: {
+    afterDelete: [
+      async ({ doc }) => {
+        const photos: Array<{ url?: string }> = doc.photos ?? []
+        await Promise.allSettled(
+          photos.map(async (photo) => {
+            const filename = photo.url?.split('/').pop()
+            if (!filename) return
+            try {
+              await unlink(path.join(UPLOADS_DIR, filename))
+            } catch (err: any) {
+              if (err.code !== 'ENOENT') console.error('[warranty] failed to delete file:', filename, err)
+            }
+          }),
+        )
+      },
+    ],
+    afterChange: [
+      async ({ doc, previousDoc, req, operation }) => {
+        if (operation === 'update' && doc.status !== previousDoc?.status && doc.email) {
+          sendStatusChangeNotification(req.payload, {
+            id: String(doc.id),
+            firstName: doc.firstName,
+            lastName: doc.lastName,
+            email: doc.email,
+            brand: doc.brand,
+            status: doc.status,
+          }).catch((err) => req.payload.logger.error({ err }, '[warranty] status email failed'))
+        }
+      },
+    ],
+  },
   admin: {
     defaultColumns: ['lastName', 'firstName', 'brand', 'productCategory', 'status', 'email', 'createdAt'],
     useAsTitle: 'lastName',
@@ -28,6 +65,16 @@ export const WarrantyRequests: CollectionConfig = {
         { label: 'V riešení', value: 'in-progress' },
         { label: 'Vybavená', value: 'resolved' },
       ],
+    },
+    // --- Internal notes ---
+    {
+      name: 'notes',
+      label: 'Interné poznámky',
+      type: 'textarea',
+      admin: {
+        position: 'sidebar',
+        description: 'Interné poznámky pre Kamila — zákazník ich nikdy neuvidí.',
+      },
     },
     // --- Brand & category ---
     {
